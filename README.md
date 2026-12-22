@@ -6,7 +6,7 @@ moves, and the host validates them, updates the official game state, and sends t
 
 ## Game Objective
 
-Capture all of your opponent's pieces, or leave them with no legal move. You also win if your opponent runs out of time.
+Capture all of your opponent's pieces, or leave them with no legal move. You also win if your opponent runs out of time, resigns, or leaves and does not return.
 
 ## Rules
 
@@ -29,7 +29,8 @@ Capture all of your opponent's pieces, or leave them with no legal move. You als
 2. Send your opponent the **invite link** shown on the page, and keep your tab open.
 3. Each player types a name and presses **Set Name & Ready**.
 4. Click one of your pieces, then click a highlighted square.
-5. Use the left panel to **Create** or **Join** a match, and the right panel to chat.
+5. Seated players can **Resign**, **Offer Draw**, or **Propose Reset / Rematch**. Draws and resets need the opponent to accept.
+6. Use the left panel to **Create** or **Join** a match, and the right panel to chat.
 
 To test on your own, open the invite link in a second window placed beside the first.
 
@@ -52,8 +53,12 @@ stateDiagram-v2
     [*] --> Waiting: match created
     Waiting --> Playing: both seats filled and named
     Playing --> Playing: valid move
-    Playing --> Waiting: a player leaves (board and clocks are kept)
-    Playing --> GameOver: no legal moves or time runs out
+    Playing --> Paused: a player leaves (60 s countdown)
+    Paused --> Playing: that player returns with the same name
+    Paused --> GameOver: countdown ends
+    Playing --> GameOver: no legal moves, time out, resign, or draw
+    GameOver --> Playing: rematch accepted
+    Playing --> Playing: mid-game reset accepted
 ```
 
 ## Messages
@@ -64,6 +69,8 @@ stateDiagram-v2
 | `createMatch` / `matchCreated` | Player → host / host → player | Create a match |
 | `setPlayerName` | Player → host | Submit a name and become ready |
 | `checkersMove` | Player → host | Request one move |
+| `resign`, `proposeAction`, `respondProposal` | Player → host | Resign, offer a draw or reset, answer |
+| `gameNotice` | Host → players | Announce declined offers and resets |
 | `gameState` | Host → players | The complete official game state |
 | `roomUserList` / `matchListUpdate` | Host → players | Who is online, and the list of matches |
 | `chatMessage` / `newChatMessage` | Player → host / host → players | Match chat |
@@ -71,13 +78,14 @@ stateDiagram-v2
 
 ## Leaving and Disconnecting
 
-- If a seated player leaves, their seat opens and the match pauses. Someone can take the seat by joining the match.
+- If a player leaves mid-game, their seat is held for 60 seconds. Returning with the same name resumes the match; otherwise the other player wins.
+- If both players leave, the match starts fresh.
 - Empty custom matches are deleted after 60 seconds. The `general` match is permanent.
 - If the host closes or refreshes the tab, the whole session ends and a new invite link is needed.
 
 ## Known Limitations
 
-- There is no resign, draw, or rematch button. After a game ends, create a new match to play again.
+- A held seat is reclaimed by name, so someone else using that name could take it.
 - Matches and chat are kept only in the host's browser.
 - The host could alter the game using browser tools.
 - Connecting depends on PeerJS's free service, and some school or work networks block it.

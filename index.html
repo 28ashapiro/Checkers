@@ -54,10 +54,21 @@
                     <button type="submit">Set Name & Ready</button>
                 </form>
 
+                <!-- Only shown to seated players once the match has started -->
+                <div id="game-actions" hidden>
+                    <button type="button" id="resign-btn">Resign</button>
+                    <button type="button" id="draw-btn">Offer Draw</button>
+                    <button type="button" id="reset-btn">Propose Reset</button>
+                </div>
 
+                <!-- Shows a pending draw/reset offer; the opponent can accept or decline -->
+                <div id="proposal-box" hidden>
+                    <span id="proposal-text"></span>
+                    <button type="button" id="proposal-accept">Accept</button>
+                    <button type="button" id="proposal-decline">Decline</button>
+                </div>
                 <a href="https://a4gamescompany.wordpress.com/checkers-rules-and-layout/#post-2973"
                     target="_blank">Information</a>
-                <!-- <button type="button" id="reset-game">Reset Game</button> -->
                 <a href="https://en.wikipedia.org/wiki/Checkers#Pieces" target="_blank">Game-Pieces</a>
             </nav>
         </header>

@@ -3,7 +3,15 @@ const boardCanvas = document.getElementById("board");
 const canvasContext = boardCanvas.getContext("2d");
 const statusDisplayEl = document.getElementById("status");
 const playerListEl = document.getElementById("player-list");
-const resetGameButton = document.getElementById("reset-game");
+// Resign / draw / reset buttons and the accept-decline box for offers.
+const gameActionsEl = document.getElementById("game-actions");
+const resignBtnEl = document.getElementById("resign-btn");
+const drawBtnEl = document.getElementById("draw-btn");
+const resetBtnEl = document.getElementById("reset-btn");
+const proposalBoxEl = document.getElementById("proposal-box");
+const proposalTextEl = document.getElementById("proposal-text");
+const proposalAcceptEl = document.getElementById("proposal-accept");
+const proposalDeclineEl = document.getElementById("proposal-decline");
 const matchListEl = document.getElementById("match-list");
 const chatRoomNameEl = document.getElementById("chat-room-name");
 const chatMessagesEl = document.getElementById("chat-messages");
@@ -57,6 +65,11 @@ let clockRunning = false;
 let clockSyncedAt = Date.now();
 // Why the game ended ("time" = someone's clock ran out).
 let winReason = null;
+// Pending draw/reset offer: { type, from } or null.
+let proposal = null;
+// Set when a player left mid-game: { side, username }; abandonEndsAt is when they forfeit.
+let abandon = null;
+let abandonEndsAt = null;
 
 // Local UI state.
 let mySeatSide = 0;
@@ -164,7 +177,7 @@ function getAllLegalMoves(playerSide = currentTurnPlayer) {
     return allJumps.length > 0 ? allJumps : allSteps;
 }
 
-// Render online users directly under #status.
+// Render online users directly under #status (textContent keeps names safe).
 function renderPlayerList() {
     if (!playerListEl) return;
 
@@ -173,15 +186,21 @@ function renderPlayerList() {
     const spectatorNames = onlineRoomUsers
         .filter((user) => user.username !== seatedPlayers["-1"] && user.username !== seatedPlayers["1"])
         .map((user) => user.username);
-
     const spectatorDisplay = spectatorNames.length ? spectatorNames.join(", ") : "None";
-    playerListEl.innerHTML = `
-        <p><strong>Online (${onlineRoomUsers.length}):</strong>
-            Black: <span>${blackPlayerName}</span> |
-            Red: <span>${redPlayerName}</span> |
-            Spectators: <span>${spectatorDisplay}</span>
-        </p>
-    `;
+
+    const paragraph = document.createElement("p");
+    const label = document.createElement("strong");
+    label.textContent = `Online (${onlineRoomUsers.length}):`;
+    paragraph.append(label, ` Black: ${blackPlayerName} | Red: ${redPlayerName} | Spectators: ${spectatorDisplay}`);
+    playerListEl.replaceChildren(paragraph);
+}
+
+// Show text in the #status banner. textContent means player names can never inject HTML.
+function setStatusText(text) {
+    if (!statusDisplayEl) return;
+    const heading = document.createElement("h2");
+    heading.textContent = text;
+    statusDisplayEl.replaceChildren(heading);
 }
 
 // Render seat, turn, jump-chain, win, and "waiting for names" state in #status.
@@ -189,29 +208,48 @@ function updateStatusBanner() {
     if (!statusDisplayEl) return;
 
     const mySeatLabel = mySeatSide === -1 ? "Black" : mySeatSide === 1 ? "Red" : "Spectator";
+
+    // Game over: explain how it ended.
     if (winnerName) {
-        const reasonText = winReason === "time" ? " on time" : "";
-        statusDisplayEl.innerHTML = `<h2>${winnerName} wins${reasonText}! (You: ${mySeatLabel})</h2>`;
+        let resultText;
+        if (winReason === "draw") {
+            resultText = "Draw agreed!";
+        } else {
+            const reasonText = { time: " on time", resign: " by resignation", abandon: " (opponent left)" }[winReason] || "";
+            resultText = `${winnerName} wins${reasonText}!`;
+        }
+        setStatusText(`${resultText} (You: ${mySeatLabel})`);
         return;
     }
 
-    // Before the match starts, show which seats are still missing a submitted name.
+    // A player left mid-game: show the forfeit countdown.
+    if (!matchStarted && abandon && abandonEndsAt) {
+        const secondsLeft = Math.max(0, Math.ceil((abandonEndsAt - Date.now()) / 1000));
+        const leftLabel = abandon.side === -1 ? "Black" : "Red";
+        const stayLabel = abandon.side === -1 ? "Red" : "Black";
+        setStatusText(`${abandon.username} (${leftLabel}) left! ${stayLabel} wins in ${secondsLeft}s unless they return.`);
+        return;
+    }
+
+    // Pregame: show who we're still waiting for (2 players are required).
     if (!matchStarted) {
         const missing = [];
         if (!seatedPlayers["-1"]) missing.push("Black");
         if (!seatedPlayers["1"]) missing.push("Red");
-        statusDisplayEl.innerHTML =
-            `<h2>Waiting for ${missing.join(" & ")} player name(s) to start... (You: ${mySeatLabel})</h2>`;
+        const readyCount = 2 - missing.length;
+        setStatusText(missing.length
+            ? `Waiting for ${missing.join(" & ")} to enter a name (${readyCount}/2 players ready) — You: ${mySeatLabel}`
+            : `Starting... — You: ${mySeatLabel}`);
         return;
     }
 
+    // Active game: whose turn it is and whether I can act.
     const turnLabel = currentTurnPlayer === -1 ? "Black" : "Red";
     const activePlayerName = seatedPlayers[String(currentTurnPlayer)] || `Waiting for ${turnLabel}...`;
     const yourTurnHint = mySeatSide === currentTurnPlayer ? " — Your turn!" : "";
     const jumpChainHint = requiredJumpOrigin && mySeatSide === currentTurnPlayer ? " (Continue jump!)" : "";
 
-    statusDisplayEl.innerHTML =
-        `<h2>You: ${mySeatLabel} | Turn: ${activePlayerName} (${turnLabel})${yourTurnHint}${jumpChainHint}</h2>`;
+    setStatusText(`You: ${mySeatLabel} | Turn: ${activePlayerName} (${turnLabel})${yourTurnHint}${jumpChainHint}`);
 }
 
 // Draw a molded checker piece with rim, groove, and gold king ring.
@@ -341,7 +379,11 @@ function renderClocks() {
 }
 
 // Tick the display four times a second.
-setInterval(renderClocks, 250);
+setInterval(() => {
+    renderClocks();
+    // Keep the "player left" countdown ticking in the banner.
+    if (abandonEndsAt && !winnerName) updateStatusBanner();
+}, 250);
 
 // Small pop-up over the board that explains why a click did nothing.
 const hintEl = document.createElement("p");
@@ -394,10 +436,57 @@ function getMustCaptureSquares() {
         .map((move) => ({ row: move.fromRow, col: move.fromCol }));
 }
 
-// Reset button handler.
-resetGameButton?.addEventListener("click", () => {
-    socket.emit("resetGame");
+// Show the right buttons: only seated players in a started match see them.
+// Resign and Draw disappear once the game is over, and Reset becomes "Rematch".
+function updateActionButtons() {
+    if (!gameActionsEl || !proposalBoxEl) return;
+
+    const isPlayer = matchStarted && mySeatSide !== 0;
+    gameActionsEl.hidden = !isPlayer;
+    if (!isPlayer) {
+        proposalBoxEl.hidden = true;
+        return;
+    }
+
+    const gameOver = Boolean(winnerName);
+    resignBtnEl.hidden = gameOver;
+    drawBtnEl.hidden = gameOver;
+    resetBtnEl.textContent = gameOver ? "Rematch" : "Propose Reset";
+
+    // Only one offer can be pending at a time.
+    drawBtnEl.disabled = Boolean(proposal);
+    resetBtnEl.disabled = Boolean(proposal);
+
+    if (!proposal) {
+        proposalBoxEl.hidden = true;
+        return;
+    }
+
+    // The proposer waits; the opponent gets Accept / Decline buttons.
+    const label = proposal.type === "draw" ? "a draw" : (gameOver ? "a rematch" : "a reset");
+    const isMyProposal = proposal.from === mySeatSide;
+    proposalTextEl.textContent = isMyProposal
+        ? `Waiting for your opponent to answer your offer of ${label}...`
+        : `Your opponent proposes ${label}.`;
+    proposalAcceptEl.hidden = isMyProposal;
+    proposalDeclineEl.hidden = isMyProposal;
+    proposalBoxEl.hidden = false;
+}
+
+// Resign asks for confirmation first, since it ends the game.
+resignBtnEl?.addEventListener("click", () => {
+    if (window.confirm("Resign this game? Your opponent will win.")) {
+        socket.emit("resign");
+    }
 });
+
+// Draw and reset are proposals the opponent must accept.
+drawBtnEl?.addEventListener("click", () => socket.emit("proposeAction", "draw"));
+resetBtnEl?.addEventListener("click", () => socket.emit("proposeAction", "reset"));
+
+// Opponent's answer to a proposal.
+proposalAcceptEl?.addEventListener("click", () => socket.emit("respondProposal", true));
+proposalDeclineEl?.addEventListener("click", () => socket.emit("respondProposal", false));
 
 // Create Match: ask the server to make a new room, then auto-join it (see "matchCreated").
 createMatchFormEl?.addEventListener("submit", (event) => {
@@ -540,6 +629,7 @@ socket.on("seatAssigned", ({ seatSide }) => {
     legalMovesForSelected = [];
     updateStatusBanner();
     updateNameFormVisibility();
+    updateActionButtons();
     drawBoard();
 });
 
@@ -558,15 +648,22 @@ socket.on("matchListUpdate", (matches) => {
         const card = document.createElement("div");
         card.className = `match-card${isCurrent ? " active" : ""}`;
 
-        const statusText = match.winnerName
-            ? `Winner: ${match.winnerName}`
-            : `Online: ${match.onlineCount}`;
+        const statusText = match.winnerName === "Draw"
+            ? "Draw"
+            : match.winnerName
+                ? `Winner: ${match.winnerName}`
+                : `Online: ${match.onlineCount}`;
 
-        card.innerHTML = `
-            <div><strong>#${match.roomName}</strong> (${statusText})</div>
-            <div>Black: ${match.blackPlayer || "Open"}</div>
-            <div>Red: ${match.redPlayer || "Open"}</div>
-        `;
+        // Built with textContent so names can't inject HTML.
+        const titleLine = document.createElement("div");
+        const roomLabel = document.createElement("strong");
+        roomLabel.textContent = `#${match.roomName}`;
+        titleLine.append(roomLabel, ` (${statusText})`);
+        const blackLine = document.createElement("div");
+        blackLine.textContent = `Black: ${match.blackPlayer || "Open"}`;
+        const redLine = document.createElement("div");
+        redLine.textContent = `Red: ${match.redPlayer || "Open"}`;
+        card.append(titleLine, blackLine, redLine);
 
         const joinBtn = document.createElement("button");
         joinBtn.textContent = isCurrent ? "Joined" : "Join Match";
@@ -594,6 +691,11 @@ socket.on("gameState", (snapshot) => {
     clocks = snapshot.clocks || clocks;
     clockRunning = Boolean(snapshot.clockRunning);
     clockSyncedAt = Date.now();
+    // Pending offer and forfeit countdown (counted down locally from now).
+    proposal = snapshot.proposal || null;
+    abandon = snapshot.abandon || null;
+    abandonEndsAt = abandon ? Date.now() + abandon.remainingMs : null;
+    updateActionButtons();
 
     // Only show jump-chain selection when the match is running and it's my turn.
     if (matchStarted && requiredJumpOrigin && mySeatSide === currentTurnPlayer) {
@@ -629,8 +731,15 @@ socket.on("newChatMessage", ({ username, message }) => {
     chatMessagesEl.scrollTop = chatMessagesEl.scrollHeight;
 });
 
+// The server rejected an action: tell the player why.
 socket.on("gameError", (errorMessage) => {
     console.warn("Server:", errorMessage);
+    showHint(String(errorMessage));
+});
+
+// Notices from the server, such as "X declined the draw offer."
+socket.on("gameNotice", (noticeText) => {
+    showHint(String(noticeText));
 });
 
 drawBoard();

@@ -58,13 +58,24 @@ function createHostServer() {
 }
 
 // ---------- Client: what game.js gets when it calls io() ----------
+// Remember the name in this tab, so a refresh can reclaim a held seat.
+let savedName = '';
+try { savedName = sessionStorage.getItem('playerName') || ''; } catch {}
+window.INITIAL_USERNAME = savedName;
+
 window.io = function () {
     const events = createEvents();
     const waiting = [];
     let send = null;
     const socket = {
         on: events.on,
-        emit: (name, data) => (send ? send(name, data) : waiting.push([name, data]))
+        emit: (name, data) => {
+            if (name === 'setPlayerName') {
+                try { sessionStorage.setItem('playerName', data); } catch {}
+            }
+            if (send) send(name, data);
+            else waiting.push([name, data]);
+        }
     };
     const ready = (sendFn) => {
         send = sendFn;
@@ -74,6 +85,7 @@ window.io = function () {
 
     // Wait until the page and all scripts have loaded.
     window.addEventListener('DOMContentLoaded', () => {
+        document.getElementById('playerName').value = savedName;
         if (roomCode) joinHost(roomCode, events, ready);
         else startHost(events, ready);
     });

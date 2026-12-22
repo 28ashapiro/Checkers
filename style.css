@@ -422,3 +422,36 @@ li {
         height: 280px;
     }
 }
+
+/* ---------- Resign / Draw / Reset buttons and the offer box (in the header) ---------- */
+#game-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    justify-content: center;
+    margin-bottom: 10px;
+}
+
+/* Draw/Reset/Decline are brown so Resign and Accept stand out in red. */
+#draw-btn,
+#reset-btn,
+#proposal-decline {
+    background: var(--brown);
+    color: var(--cream);
+}
+
+/* Pending draw/reset offer. */
+#proposal-box {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+    justify-content: center;
+    margin-bottom: 10px;
+    padding: 8px 12px;
+    border: var(--border-width) solid var(--gold);
+    border-radius: var(--radius-sm);
+    background: var(--panel-dark);
+    color: var(--gold);
+    font-weight: bold;
+}

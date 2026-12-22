@@ -1,16 +1,32 @@
 // Game logic copied from app.js. It runs in the host's browser.
 function startGameServer(socketServer) {
+const process = { env: {} }; // Browsers have no environment variables.
+// Register a socket event handler that can never crash the server:
+// any error (such as malformed event data) is caught and reported safely.
+function safeOn(target, eventName, handler) {
+    target.on(eventName, async (...args) => {
+        try {
+            await handler(...args);
+        } catch (error) {
+            console.error(`Error in "${eventName}" handler:`, error.message);
+            target.emit('gameError', 'Invalid request.');
+        }
+    });
+}
 // Board size and the one permanent lobby room (players can create more).
 // Use an empty array [] if you want no permanent rooms at all.
 const BOARD_SIZE = 8;
 const DEFAULT_ROOMS = ['general'];
 
 // Chess-style clock: time each player starts with (5 minutes).
-const TIME_PER_PLAYER_MS = 5 * 60 * 1000;
+// (Can be overridden with environment variables, which is handy for testing.)
+const TIME_PER_PLAYER_MS = Number(process.env.TIME_PER_PLAYER_MS) || 5 * 60 * 1000;
 // Custom rooms that stay empty this long are deleted (60 seconds).
-const EMPTY_ROOM_DELETE_MS = 60 * 1000;
+const EMPTY_ROOM_DELETE_MS = Number(process.env.EMPTY_ROOM_DELETE_MS) || 60 * 1000;
 // Pending delete timers, keyed by room name.
 const emptyRoomTimers = new Map();
+// If a player leaves mid-game, they have this long to come back before the opponent wins (60 seconds).
+const ABANDON_FORFEIT_MS = Number(process.env.ABANDON_FORFEIT_MS) || 60 * 1000;
 
 // Build the starting 8x8 board (0 = empty, -1 = Black, 1 = Red, +/-2 = Kings).
 function createInitialBoard() {
@@ -42,6 +58,10 @@ function createRoomGame() {
         clockStartedAt: null,
         // Server timer that fires if the running clock hits zero.
         clockTimeout: null,
+        // Pending draw/reset offer: { type: 'draw' | 'reset', from: seatSide } or null.
+        proposal: null,
+        // Set when a player leaves mid-game: { side, username, endsAt, timer } or null.
+        abandon: null,
         // Each seat stores { socketId, username, ready } or null when open.
         seats: { '-1': null, '1': null }
     };
@@ -174,6 +194,15 @@ function buildGameSnapshot(roomName) {
         // Live time left for each side, and whether a clock is currently ticking.
         clocks: getClockSnapshot(game),
         clockRunning: game.clockStartedAt !== null,
+        // Pending draw/reset offer, and the forfeit countdown if a player left mid-game.
+        proposal: game.proposal,
+        abandon: game.abandon
+            ? {
+                side: Number(game.abandon.side),
+                username: game.abandon.username,
+                remainingMs: Math.max(0, game.abandon.endsAt - Date.now())
+            }
+            : null,
         seatedPlayers: {
             '-1': game.seats['-1']?.ready ? game.seats['-1'].username : null,
             '1': game.seats['1']?.ready ? game.seats['1'].username : null
@@ -241,6 +270,73 @@ function handleClockTimeout(roomName) {
     broadcastRoomUpdate(roomName);
 }
 
+// Which seat a socket holds in a game: -1 (Black), 1 (Red), or 0 (spectator).
+function getSeatSide(game, socketId) {
+    if (game.seats['-1']?.socketId === socketId) return -1;
+    if (game.seats['1']?.socketId === socketId) return 1;
+    return 0;
+}
+
+// Stop a pending forfeit countdown (the player came back, or the game was reset).
+function cancelAbandon(game) {
+    if (game.abandon) {
+        clearTimeout(game.abandon.timer);
+        game.abandon = null;
+    }
+}
+
+// A player left mid-game: hold their seat and start the forfeit countdown.
+function startAbandonTimer(roomName, side, username) {
+    const game = roomGamesByName.get(roomName);
+    cancelAbandon(game);
+    game.abandon = {
+        side,
+        username,
+        endsAt: Date.now() + ABANDON_FORFEIT_MS,
+        timer: setTimeout(() => forfeitAbandonedMatch(roomName), ABANDON_FORFEIT_MS)
+    };
+}
+
+// Countdown ended without the player returning: the remaining player wins.
+function forfeitAbandonedMatch(roomName) {
+    const game = roomGamesByName.get(roomName);
+    if (!game || !game.abandon) return;
+    const leftSide = Number(game.abandon.side);
+    game.abandon = null;
+    if (game.winnerName) return;
+    game.winnerName = leftSide === -1 ? 'Red' : 'Black';
+    game.winReason = 'abandon';
+    game.proposal = null;
+    broadcastRoomUpdate(roomName);
+}
+
+// Handle a socket leaving a room (switching rooms or disconnecting).
+// Leaving a live game starts the forfeit countdown instead of just opening the seat.
+function handleSeatLeave(roomName, socket) {
+    const game = roomGamesByName.get(roomName);
+    if (!game) return;
+
+    const side = getSeatSide(game, socket.id);
+    const wasLive = game.matchStarted && !game.winnerName;
+    const leaverName = side ? game.seats[String(side)].username : null;
+
+    releaseSeatForSocket(roomName, socket.id);
+    if (!side) return; // Spectators leaving changes nothing.
+
+    // Any pending draw/reset offer is cancelled when a player leaves.
+    game.proposal = null;
+
+    // Nobody left at the table: start a fresh game for the next players.
+    if (!game.seats['-1'] && !game.seats['1']) {
+        stopClock(game);
+        cancelAbandon(game);
+        roomGamesByName.set(roomName, createRoomGame());
+        return;
+    }
+
+    if (wasLive) startAbandonTimer(roomName, String(side), leaverName);
+}
+
 // Cancel a pending "delete empty room" timer.
 function cancelEmptyRoomTimer(roomName) {
     clearTimeout(emptyRoomTimers.get(roomName));
@@ -256,7 +352,10 @@ function scheduleEmptyRoomCleanup(roomName) {
         const users = roomOnlineUsers.get(roomName);
         if (!users || users.size > 0) return;
         const game = roomGamesByName.get(roomName);
-        if (game) stopClock(game);
+        if (game) {
+            stopClock(game);
+            cancelAbandon(game);
+        }
         roomGamesByName.delete(roomName);
         roomOnlineUsers.delete(roomName);
         broadcastMatchList();
@@ -284,17 +383,25 @@ function assignSeatToSocket(roomName, socket) {
     const ready = isValidPlayerName(socket.username);
     let seatSide = 0;
 
+    // A seat held for a player who left mid-game can only be reclaimed by that same name.
+    const held = game.abandon;
+    const isHeldForSomeoneElse = (side) =>
+        Boolean(held) && held.side === side && held.username !== socket.username;
+
     if (game.seats['-1']?.socketId === socket.id) {
         seatSide = -1;
     } else if (game.seats['1']?.socketId === socket.id) {
         seatSide = 1;
-    } else if (!game.seats['-1']) {
+    } else if (!game.seats['-1'] && !isHeldForSomeoneElse('-1')) {
         game.seats['-1'] = { socketId: socket.id, username: socket.username, ready };
         seatSide = -1;
-    } else if (!game.seats['1']) {
+    } else if (!game.seats['1'] && !isHeldForSomeoneElse('1')) {
         game.seats['1'] = { socketId: socket.id, username: socket.username, ready };
         seatSide = 1;
     }
+
+    // The player came back in time: stop the forfeit countdown.
+    if (seatSide !== 0 && held && held.side === String(seatSide)) cancelAbandon(game);
 
     game.matchStarted = hasBothNamedPlayers(game);
     return seatSide;
@@ -312,12 +419,14 @@ function releaseSeatForSocket(roomName, socketId) {
 // Handle Socket.IO connections and events.
 socketServer.on('connection', (socket) => {
     // Join/switch rooms and sync online name + seat.
-    socket.on('joinRoom', async (joinPayload = 'general') => {
-        const requestedRoom = typeof joinPayload === 'string'
-            ? joinPayload
-            : joinPayload.roomName || 'general';
-        const requestedName = typeof joinPayload === 'object' && joinPayload.username
-            ? String(joinPayload.username).trim().slice(0, 25)
+    safeOn(socket, 'joinRoom', async (joinPayload = 'general') => {
+        // Accept a room-name string or { roomName, username }; ignore anything else.
+        const payload = joinPayload && typeof joinPayload === 'object' ? joinPayload : { roomName: joinPayload };
+        const requestedRoom = typeof payload.roomName === 'string' && payload.roomName
+            ? payload.roomName
+            : 'general';
+        const requestedName = typeof payload.username === 'string'
+            ? payload.username.trim().slice(0, 25)
             : '';
 
         // Rooms are valid if they are defaults or were created with "Create Match".
@@ -332,7 +441,7 @@ socketServer.on('connection', (socket) => {
         if (previousRoom && previousRoom !== requestedRoom) {
             await socket.leave(previousRoom);
             roomOnlineUsers.get(previousRoom)?.delete(socket.id);
-            releaseSeatForSocket(previousRoom, socket.id);
+            handleSeatLeave(previousRoom, socket);
             broadcastRoomUpdate(previousRoom);
             // Start the delete timer if that custom room is now empty.
             if (roomOnlineUsers.get(previousRoom).size === 0) scheduleEmptyRoomCleanup(previousRoom);
@@ -355,7 +464,7 @@ socketServer.on('connection', (socket) => {
     });
 
     // Create a new match room; the client then joins it via "joinRoom".
-    socket.on('createMatch', (rawRoomName) => {
+    safeOn(socket, 'createMatch', (rawRoomName) => {
         // Clean the name into a safe, lowercase room id (letters, numbers, - and _).
         const cleaned = String(rawRoomName || '')
             .trim()
@@ -382,7 +491,7 @@ socketServer.on('connection', (socket) => {
     });
 
     // Player submits their name to lock their seat and mark themselves ready.
-    socket.on('setPlayerName', (rawName) => {
+    safeOn(socket, 'setPlayerName', (rawName) => {
         const roomName = socket.currentRoom;
         if (!roomName || !isValidPlayerName(rawName)) {
             socket.emit('gameError', 'Please enter a valid player name (1-25 chars).');
@@ -417,12 +526,22 @@ socketServer.on('connection', (socket) => {
     });
 
     // Validate and apply a checkers move on the server.
-    socket.on('checkersMove', (requestedMove) => {
+    safeOn(socket, 'checkersMove', (requestedMove) => {
         const roomName = socket.currentRoom;
         if (!roomName) return;
 
         const game = roomGamesByName.get(roomName);
-        if (game.winnerName) return;
+        if (!game) return;
+
+        // Reject malformed move data before reading it.
+        if (!requestedMove || typeof requestedMove !== 'object') {
+            socket.emit('gameError', 'Malformed move.');
+            return;
+        }
+        if (game.winnerName) {
+            socket.emit('gameError', 'The game is over.');
+            return;
+        }
 
         // Block moves until both players have submitted names.
         if (!game.matchStarted) {
@@ -434,6 +553,10 @@ socketServer.on('connection', (socket) => {
         const senderSeat = game.seats['-1']?.socketId === socket.id ? -1
             : game.seats['1']?.socketId === socket.id ? 1
                 : 0;
+        if (senderSeat === 0) {
+            socket.emit('gameError', 'Only seated players can move.');
+            return;
+        }
         if (senderSeat !== game.currentTurnPlayer) {
             socket.emit('gameError', 'Not your turn.');
             return;
@@ -452,6 +575,9 @@ socketServer.on('connection', (socket) => {
             socket.emit('gameError', 'Illegal move.');
             return;
         }
+
+        // Any pending draw/reset offer is cancelled by a move.
+        game.proposal = null;
 
         // Apply the move (and remove the captured piece on a jump).
         let movingPiece = game.board[validatedMove.fromRow][validatedMove.fromCol];
@@ -493,7 +619,7 @@ socketServer.on('connection', (socket) => {
     });
 
     // Broadcast chat messages to everyone in the current room.
-    socket.on('chatMessage', (rawMessage) => {
+    safeOn(socket, 'chatMessage', (rawMessage) => {
         const roomName = socket.currentRoom;
         if (!roomName || typeof rawMessage !== 'string') return;
 
@@ -507,27 +633,84 @@ socketServer.on('connection', (socket) => {
         });
     });
 
-    // Reset the board while keeping seated (and ready) players.
-    socket.on('resetGame', () => {
+    // Resign: the resigning player loses immediately.
+    safeOn(socket, 'resign', () => {
         const roomName = socket.currentRoom;
-        if (!roomName) return;
-        const oldGame = roomGamesByName.get(roomName);
-        // Clear the old game's clock timer so it can't fire on the fresh game.
-        stopClock(oldGame);
-        const currentSeats = oldGame.seats;
-        const freshGame = createRoomGame();
-        freshGame.seats = currentSeats;
-        freshGame.matchStarted = hasBothNamedPlayers(freshGame);
-        roomGamesByName.set(roomName, freshGame);
+        const game = roomName && roomGamesByName.get(roomName);
+        if (!game || !game.matchStarted || game.winnerName) return;
+        const side = getSeatSide(game, socket.id);
+        if (!side) return;
+
+        game.winnerName = side === -1 ? 'Red' : 'Black';
+        game.winReason = 'resign';
+        game.proposal = null;
         broadcastRoomUpdate(roomName);
     });
 
+    // Offer a draw or propose a reset: the opponent has to accept.
+    safeOn(socket, 'proposeAction', (type) => {
+        const roomName = socket.currentRoom;
+        const game = roomName && roomGamesByName.get(roomName);
+        if (!game || !game.matchStarted || !['draw', 'reset'].includes(type)) return;
+        const side = getSeatSide(game, socket.id);
+        if (!side) return;
+        // Draws only make sense while the game is still going.
+        if (type === 'draw' && game.winnerName) return;
+        if (game.proposal) {
+            socket.emit('gameError', 'There is already a pending proposal.');
+            return;
+        }
+
+        game.proposal = { type, from: side };
+        broadcastRoomUpdate(roomName);
+    });
+
+    // Opponent answers the pending proposal: accept applies it, decline keeps playing.
+    safeOn(socket, 'respondProposal', (accepted) => {
+        const roomName = socket.currentRoom;
+        const game = roomName && roomGamesByName.get(roomName);
+        if (!game || !game.matchStarted || !game.proposal) return;
+        const side = getSeatSide(game, socket.id);
+        const proposal = game.proposal;
+        // Only the other seated player can answer.
+        if (!side || proposal.from === side) return;
+        game.proposal = null;
+
+        if (accepted !== true) {
+            broadcastRoomUpdate(roomName);
+            // Sent after the update so the pop-up isn't cleared by the new game state.
+            const label = proposal.type === 'draw' ? 'draw offer' : 'reset proposal';
+            socketServer.to(roomName).emit('gameNotice', `${socket.username} declined the ${label}.`);
+            return;
+        }
+
+        if (proposal.type === 'draw') {
+            if (!game.winnerName) {
+                game.winnerName = 'Draw';
+                game.winReason = 'draw';
+            }
+        } else {
+            // Reset: fresh board and clocks, same seated players.
+            stopClock(game);
+            cancelAbandon(game);
+            const freshGame = createRoomGame();
+            freshGame.seats = game.seats;
+            freshGame.matchStarted = hasBothNamedPlayers(freshGame);
+            roomGamesByName.set(roomName, freshGame);
+        }
+        broadcastRoomUpdate(roomName);
+        // Tell everyone clearly that a reset happened (sent after the update so it isn't cleared).
+        if (proposal.type === 'reset') {
+            socketServer.to(roomName).emit('gameNotice', 'The game has been reset. New match!');
+        }
+    });
+
     // Clean up presence and seats on disconnect.
-    socket.on('disconnect', () => {
+    safeOn(socket, 'disconnect', () => {
         const roomName = socket.currentRoom;
         if (!roomName) return;
         roomOnlineUsers.get(roomName)?.delete(socket.id);
-        releaseSeatForSocket(roomName, socket.id);
+        handleSeatLeave(roomName, socket);
         broadcastRoomUpdate(roomName);
         // Start the delete timer if that custom room is now empty.
         if (roomOnlineUsers.get(roomName).size === 0) scheduleEmptyRoomCleanup(roomName);
