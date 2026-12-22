@@ -1,17 +1,99 @@
 <!DOCTYPE html>
 <html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Checkers</title>
-    <style>
-        /* Let the game fill the whole window. */
-        html, body { margin: 0; height: 100%; background: #000; }
-        iframe { display: block; width: 100%; height: 100%; border: 0; }
-    </style>
-</head>
-<body>
-    <!-- Replace with your Render address. Render turns game.ejs into the page. -->
-    <iframe src="https://YOUR-APP.onrender.com" title="Checkers game"></iframe>
-</body>
+<div class="dark" id="page">
+
+    <head>
+        <!-- Character encoding and responsive viewport -->
+        <meta charset="UTF-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <!-- Fonts and stylesheet -->
+        <link rel="preconnect" href="https://fonts.googleapis.com">
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link
+            href="https://fonts.googleapis.com/css2?family=Butcherman&family=Felipa&family=TikTok+Sans:opsz,wght@12..36,300..900&display=swap"
+            rel="stylesheet">
+        <link rel="stylesheet" href="style.css">
+        <link rel="icon"
+            href="https://png.pngtree.com/png-vector/20210324/ourmid/pngtree-checkerboard-clipart-check-chess-game-checker-board-png-image_3111694.jpg">
+        <title>
+            Checkers
+        </title>
+        <script defer src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+        <script defer src="server.js"></script>
+        <script defer src="net.js"></script>
+        <script defer src="game.js"></script>
+    </head>
+
+    <body>
+        <!-- Header, turn status, live online player list, and name controls -->
+        <header class="top-bar">
+            <table id="title">
+                <th class="red">C</th>
+                <th class="white">h</th>
+                <th class="red">e</th>
+                <th class="white">c</th>
+                <th class="red">k</th>
+                <th class="white">e</th>
+                <th class="red">r</th>
+                <th class="white">s</th>
+                <th class="red">!</th>
+            </table>
+
+            <nav>
+                <div id="status">
+                    <h2>Welcome</h2>
+                    <p id="net-notice"></p>
+                </div>
+                <div id="player-list"></div>
+
+                <!-- Players must submit a name to lock in their seat and start the match -->
+                <form id="name-form">
+                    <label for="playerName">Player Name (Required to Start, 25 Max):</label>
+                    <input type="text" id="playerName" name="playerName" maxlength="25" autocomplete="off"
+                        value="" required>
+                    <button type="submit">Set Name & Ready</button>
+                </form>
+
+
+                <a href="https://a4gamescompany.wordpress.com/checkers-rules-and-layout/#post-2973"
+                    target="_blank">Information</a>
+                <!-- <button type="button" id="reset-game">Reset Game</button> -->
+                <a href="https://en.wikipedia.org/wiki/Checkers#Pieces" target="_blank">Game-Pieces</a>
+            </nav>
+        </header>
+
+        <div class="game-layout">
+            <aside id="match-panel" class="side-panel">
+                <h3>Matches</h3>
+                <!-- Create a new custom online match room (empty custom rooms auto-delete) -->
+                <form id="create-match-form" class="create-match-form">
+                    <input type="text" id="new-match-name" maxlength="24" autocomplete="off"
+                        placeholder="New match name...">
+                    <button type="submit">Create</button>
+                </form>
+                <div id="match-list"></div>
+            </aside>
+
+            <main class="board-area">
+                <!-- Opponent clock on top, your clock on the bottom (like chess) -->
+                <div class="board-wrap">
+                    <div class="clock" id="clock-top"></div>
+                    <canvas id="board" width="575" height="575"></canvas>
+                    <div class="clock" id="clock-bottom"></div>
+                </div>
+            </main>
+
+            <aside id="chat-panel" class="side-panel">
+                <h3>Chat (<span id="chat-room-name">general</span>)</h3>
+                <div id="chat-messages" class="chat-messages"></div>
+                <form id="chat-form" class="chat-form">
+                    <input type="text" id="chat-input" maxlength="500" autocomplete="off"
+                        placeholder="Type a message...">
+                    <button type="submit">Send</button>
+                </form>
+            </aside>
+        </div>
+    </body>
+</div>
+
 </html>

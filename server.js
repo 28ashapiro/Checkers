@@ -1,32 +1,5 @@
-// Import Express to serve routes and static assets.
-const express = require('express');
-// Import express-session to persist player usernames across requests.
-const session = require('express-session');
-// Import dotenv to read PORT, SESSION_SECRET, and CLIENT_ORIGIN from .env.
-const dotenv = require('dotenv');
-// Import path for cross-platform folder resolution.
-const path = require('path');
-// Import Node's http module so Socket.IO can attach to the server.
-const http = require('http');
-// Import Socket.IO Server for real-time rooms, moves, presence, and chat.
-const { Server } = require('socket.io');
-
-// Load .env variables quietly.
-dotenv.config({ quiet: true });
-
-// Create the Express app and resolve the listening port.
-const app = express();
-const serverPort = process.env.PORT || 3000;
-
-// Create the HTTP server and attach Socket.IO with CORS support for online hosting.
-const httpServer = http.createServer(app);
-const socketServer = new Server(httpServer, {
-    cors: {
-        origin: process.env.CLIENT_ORIGIN || true,
-        methods: ['GET', 'POST']
-    }
-});
-
+// Game logic copied from app.js. It runs in the host's browser.
+function startGameServer(socketServer) {
 // Board size and the one permanent lobby room (players can create more).
 // Use an empty array [] if you want no permanent rooms at all.
 const BOARD_SIZE = 8;
@@ -38,28 +11,6 @@ const TIME_PER_PLAYER_MS = 5 * 60 * 1000;
 const EMPTY_ROOM_DELETE_MS = 60 * 1000;
 // Pending delete timers, keyed by room name.
 const emptyRoomTimers = new Map();
-
-// Configure EJS views, static /public folder, and URL-encoded form parsing.
-app.set('view engine', 'ejs');
-app.set('views', path.join(__dirname, 'views'));
-app.use(express.static(path.join(__dirname, 'public')));
-app.use(express.urlencoded({ extended: true }));
-
-// Session middleware shared between Express routes and Socket.IO.
-const sessionMiddleware = session({
-    secret: process.env.SESSION_SECRET || 'local-development-secret-change-before-deployment',
-    resave: false,
-    saveUninitialized: false
-});
-app.use(sessionMiddleware);
-socketServer.engine.use(sessionMiddleware);
-
-// Expose default template locals to all EJS pages.
-app.use((req, res, next) => {
-    res.locals.currentUser = req.session.username || null;
-    res.locals.message = null;
-    next();
-});
 
 // Build the starting 8x8 board (0 = empty, -1 = Black, 1 = Red, +/-2 = Kings).
 function createInitialBoard() {
@@ -358,27 +309,6 @@ function releaseSeatForSocket(roomName, socketId) {
     game.matchStarted = hasBothNamedPlayers(game);
 }
 
-// Save submitted player name into session and render game.ejs.
-app.post('/', (req, res) => {
-    const cleanedName = (req.body.playerName || '').trim().slice(0, 25);
-    req.session.username = cleanedName || 'Guest';
-    res.render('game', { title: 'Checkers', username: req.session.username });
-});
-
-// Render game.ejs on initial load.
-app.get('/', (req, res) => {
-    res.render('game', { title: 'Checkers', username: req.session.username || '' });
-});
-
-// Attach default username from session (or Guest fallback) to each socket.
-socketServer.use((socket, next) => {
-    const userSession = socket.request.session;
-    socket.username = (userSession && userSession.username)
-        ? userSession.username
-        : `Guest-${socket.id.slice(0, 4)}`;
-    next();
-});
-
 // Handle Socket.IO connections and events.
 socketServer.on('connection', (socket) => {
     // Join/switch rooms and sync online name + seat.
@@ -604,7 +534,4 @@ socketServer.on('connection', (socket) => {
     });
 });
 
-// Start HTTP + WebSocket server.
-httpServer.listen(serverPort, () => {
-    console.log(`hi: http://localhost:${serverPort}`);
-});
+}
