@@ -21,6 +21,7 @@
         <script defer src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
         <script defer src="server.js"></script>
         <script defer src="net.js"></script>
+        <script defer src="history.js"></script>
         <script defer src="game.js"></script>
     </head>
 
@@ -45,6 +46,11 @@
                 </div>
                 <div id="player-list"></div>
                 <p id="net-notice"></p>
+                <form id="join-form">
+                    <label for="join-code">ENTER CODE HERE:</label>
+                    <input type="text" id="join-code" maxlength="6" autocomplete="off" required>
+                    <button type="submit">Join Game</button>
+                </form>
 
                 <!-- Players must submit a name to lock in their seat and start the match -->
                 <form id="name-form">
@@ -75,14 +81,11 @@
 
         <div class="game-layout">
             <aside id="match-panel" class="side-panel">
-                <h3>Matches</h3>
-                <!-- Create a new custom online match room (empty custom rooms auto-delete) -->
-                <form id="create-match-form" class="create-match-form">
-                    <input type="text" id="new-match-name" maxlength="24" autocomplete="off"
-                        placeholder="New match name...">
-                    <button type="submit">Create</button>
-                </form>
-                <div id="match-list"></div>
+                <h3>Match History</h3>
+                <p id="record"></p>
+                <button type="button" id="new-match">New Match</button>
+                <div id="history-list" style="overflow-y:auto; display:flex; flex-direction:column; gap:10px; margin-top:10px"></div>
+                <div id="match-list" hidden></div>
             </aside>
 
             <main class="board-area">

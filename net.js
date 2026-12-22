@@ -103,8 +103,7 @@ function startHost(events, ready) {
     const code = Math.random().toString(36).slice(2, 8);
     const peer = new Peer(`checkers-${code}`);
     peer.on('open', () => {
-        const link = `${location.origin}${location.pathname}?game=${code}`;
-        notice(`Invite link (keep this tab open): ${link}`);
+        notice(`Your game code: ${code} (keep this tab open)`);
     });
     peer.on('error', (error) => notice(`Connection problem: ${error.type}`));
     peer.on('connection', (conn) => {
@@ -124,7 +123,7 @@ function startHost(events, ready) {
 function joinHost(code, events, ready) {
     notice('Connecting to the host...');
     const peer = new Peer();
-    peer.on('error', () => notice('Could not connect. Ask the host for a new invite link.'));
+    peer.on('error', () => notice('Could not connect. Check the code with the host.'));
     peer.on('open', () => {
         const conn = peer.connect(`checkers-${code}`, { serialization: 'json', reliable: true });
         conn.on('open', () => {

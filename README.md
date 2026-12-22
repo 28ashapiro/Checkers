@@ -26,13 +26,13 @@ Capture all of your opponent's pieces, or leave them with no legal move. You als
 ## How to Play
 
 1. Open `https://YOUR-USERNAME.github.io/Checkers/`. You are now the host.
-2. Send your opponent the **invite link** shown on the page, and keep your tab open.
+2. Give your opponent the **game code** shown on the page, and keep your tab open. They type it under **ENTER CODE HERE** and press **Join Game**.
 3. Each player types a name and presses **Set Name & Ready**.
 4. Click one of your pieces, then click a highlighted square.
 5. Seated players can **Resign**, **Offer Draw**, or **Propose Reset / Rematch**. Draws and resets need the opponent to accept.
-6. Use the left panel to **Create** or **Join** a match, and the right panel to chat.
+6. The left panel shows your record and match history, saved in your browser. **New Match** starts a new game code.
 
-To test on your own, open the invite link in a second window placed beside the first.
+To test on your own, join your code from a private window placed beside the first.
 
 ## Project Files
 
@@ -42,6 +42,7 @@ To test on your own, open the invite link in a second window placed beside the f
 | `style.css` | Appearance |
 | `game.js` | Board drawing, clicks, and screen updates |
 | `server.js` | Game rules and match state (runs in the host's browser) |
+| `history.js` | Record, match history, and joining by code |
 | `net.js` | Connects the browsers using PeerJS |
 
 No installation or build step is needed. Publish the files with GitHub Pages from the `main` branch, `/ (root)`.
@@ -80,8 +81,8 @@ stateDiagram-v2
 
 - If a player leaves mid-game, their seat is held for 60 seconds. Returning with the same name resumes the match; otherwise the other player wins.
 - If both players leave, the match starts fresh.
-- Empty custom matches are deleted after 60 seconds. The `general` match is permanent.
-- If the host closes or refreshes the tab, the whole session ends and a new invite link is needed.
+- Match history is never deleted automatically. Clearing browser data removes it.
+- If the host closes or refreshes the tab, the whole session ends and a new code is needed.
 
 ## Known Limitations
 

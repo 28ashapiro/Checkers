@@ -60,6 +60,7 @@ function createRoomGame() {
         clockTimeout: null,
         // Pending draw/reset offer: { type: 'draw' | 'reset', from: seatSide } or null.
         proposal: null,
+        gameId: Math.random().toString(36).slice(2),
         // Set when a player leaves mid-game: { side, username, endsAt, timer } or null.
         abandon: null,
         // Each seat stores { socketId, username, ready } or null when open.
@@ -185,6 +186,7 @@ function buildGameSnapshot(roomName) {
     const game = roomGamesByName.get(roomName);
     return {
         roomName,
+        gameId: game.gameId,
         board: game.board,
         currentTurnPlayer: game.currentTurnPlayer,
         requiredJumpOrigin: game.requiredJumpOrigin,
