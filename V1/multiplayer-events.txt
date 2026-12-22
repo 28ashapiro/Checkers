@@ -1,0 +1,125 @@
+MULTIPLAYER EVENTS — Checkers!
+================================
+
+Every handler on the server is wrapped so malformed data can never crash it:
+an error is caught and the requesting player receives "gameError".
+
+------------------------------------------------------------
+CLIENT TO SERVER
+------------------------------------------------------------
+
+Event name: joinRoom
+Direction: Client to server
+Data: { roomName: "general", username: "Alice" }  (a plain room-name string is also accepted)
+When emitted: When the page connects, when a player clicks "Join Match", or after "matchCreated"
+Server validation: Payload must be an object or string, room name must be a string and exist, username is trimmed to 25 characters
+Result: Server removes the socket from its previous room (starting the forfeit countdown if it was a live game), joins the new room, assigns Black, Red, or spectator, and broadcasts gameState, roomUserList and matchListUpdate
+
+Event name: createMatch
+Direction: Client to server
+Data: "my-match"
+When emitted: A player submits the Create Match form
+Server validation: Value is cleaned to lowercase letters, numbers, "-" and "_" (24 characters max); must not be empty and must not already exist
+Result: Server creates the room and replies "matchCreated" to the creator; everyone gets matchListUpdate; the room is deleted if it stays empty for 60 seconds
+
+Event name: setPlayerName
+Direction: Client to server
+Data: "Alice"
+When emitted: A player presses "Set Name & Ready"
+Server validation: Must be a string, 1–25 characters, must not look like an automatic "Guest-xxxx" name, and the socket must be in a room
+Result: Server saves the name; if the socket holds a seat it becomes ready; the match starts when both seats are ready; broadcasts gameState
+
+Event name: checkersMove
+Direction: Client to server
+Data: { fromRow: 2, fromCol: 1, toRow: 3, toCol: 2, moveType: "move" }
+When emitted: A player clicks one of their pieces and then a highlighted destination
+Server validation: Data is an object, match has started, game is not over, socket holds a seat, it is that seat's turn, and the move is in the server's own list of legal moves (including mandatory captures and forced multi-jumps)
+Result: Server updates the board, crowns kings, handles multi-jumps, switches turn and clock, detects game over, cancels any pending offer, and broadcasts gameState. Invalid moves leave the state unchanged and return gameError
+
+Event name: chatMessage
+Direction: Client to server
+Data: "Good game!"
+When emitted: A player sends a chat message
+Server validation: Must be a string, not empty after trimming, and 500 characters or fewer
+Result: Server broadcasts newChatMessage to everyone in the same room
+
+Event name: resign
+Direction: Client to server
+Data: (none)
+When emitted: A seated player confirms "Resign"
+Server validation: Match started, game not over, socket holds a seat
+Result: Opponent is recorded as the winner (reason "resign"); gameState is broadcast
+
+Event name: proposeAction
+Direction: Client to server
+Data: "draw" or "reset"
+When emitted: A seated player presses "Offer Draw" or "Propose Reset / Rematch"
+Server validation: Value must be "draw" or "reset"; match started; socket holds a seat; draws only while the game is running; no other proposal pending
+Result: Server stores the proposal and broadcasts gameState so the opponent sees Accept / Decline
+
+Event name: respondProposal
+Direction: Client to server
+Data: true (accept) or false (decline)
+When emitted: The opponent presses Accept or Decline
+Server validation: A proposal must exist, and the sender must be the seated player who did NOT make it
+Result: Accept draw: game ends as a draw. Accept reset: fresh board, clocks and turn with the same players, then a reset notice. Decline: proposal removed, everyone gets a "declined" notice
+
+------------------------------------------------------------
+SERVER TO CLIENT
+------------------------------------------------------------
+
+Event name: seatAssigned
+Direction: Server to one client
+Data: { roomName: "general", seatSide: -1 }   (-1 = Black, 1 = Red, 0 = spectator)
+When emitted: After a socket joins a room
+Server validation: Not applicable (server decides the seat; the browser never chooses its own)
+Result: The browser knows which side it controls and flips the board for Black
+
+Event name: gameState
+Direction: Server to all clients in a room
+Data: { roomName, board, currentTurnPlayer, requiredJumpOrigin, winnerName, winReason, matchStarted, clocks, clockRunning, proposal, abandon, seatedPlayers }
+When emitted: After every accepted change (join, leave, name, move, resign, offer, reset, timeout, forfeit)
+Server validation: Not applicable
+Result: Every browser redraws the board, banner, clocks and buttons from the same official state
+
+Event name: roomUserList
+Direction: Server to all clients in a room
+Data: [ { socketId, username, isOnline } ]
+When emitted: Whenever the room's people change
+Server validation: Not applicable
+Result: Browsers update the online / spectator list
+
+Event name: matchListUpdate
+Direction: Server to all connected clients
+Data: [ { roomName, blackPlayer, redPlayer, matchStarted, onlineCount, winnerName } ]
+When emitted: When rooms are created or deleted, or any room changes
+Server validation: Not applicable
+Result: Browsers rebuild the left-hand match list
+
+Event name: matchCreated
+Direction: Server to the creating client
+Data: { roomName: "my-match" }
+When emitted: After createMatch succeeds
+Server validation: Not applicable
+Result: The creator's browser automatically joins the new room
+
+Event name: newChatMessage
+Direction: Server to all clients in a room
+Data: { username, message, roomName }
+When emitted: After a valid chatMessage
+Server validation: Not applicable
+Result: Browsers append the message (inserted as plain text)
+
+Event name: gameError
+Direction: Server to one client
+Data: "Not your turn."  (a string explaining the rejection)
+When emitted: When an action is rejected
+Server validation: Not applicable
+Result: The browser shows the reason in a pop-up over the board; game state is unchanged
+
+Event name: gameNotice
+Direction: Server to all clients in a room
+Data: "Bob declined the draw offer."
+When emitted: After a declined offer or an accepted reset
+Server validation: Not applicable
+Result: Browsers show the message in the pop-up over the board

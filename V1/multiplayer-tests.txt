@@ -1,0 +1,222 @@
+MULTIPLAYER TESTS — Checkers!
+================================
+
+HOW TO TEST
+- Use two independent sessions: a normal window and an incognito window (or two different browsers).
+  Two tabs in the same browser share one session and one saved name, so they are NOT independent.
+- Start the server with:  npm start    (open http://localhost:3000)
+- For invalid-event tests, open Developer Tools > Console in one window. The game's socket is available
+  as `socket`, for example:  socket.emit("checkersMove", null)
+- For quicker disconnect/timer tests you can start the server with short timers, for example:
+  ABANDON_FORFEIT_MS=5000 TIME_PER_PLAYER_MS=20000 npm start
+- Fill in "Actual" and "Result" yourself after trying each test.
+
+Test 1
+Feature: First connection
+Action: Open the game in window A
+Expected: Page loads, A is seated as Black, status says it is waiting for a player name (0/2 or 1/2 ready)
+Actual:
+Result:
+
+Test 2
+Feature: Second connection
+Action: Open the game in window B (incognito)
+Expected: B is seated as Red; both windows list Black and Red in the player list
+Actual:
+Result:
+
+Test 3
+Feature: Player assignment
+Action: Open a third window C
+Expected: C is a Spectator and cannot move; the banner says "You: Spectator"
+Actual:
+Result:
+
+Test 4
+Feature: Waiting state
+Action: Click a piece before both players have pressed "Set Name & Ready"
+Expected: Nothing moves; pop-up says the match has not started
+Actual:
+Result:
+
+Test 5
+Feature: Game start
+Action: Both players enter a name and press "Set Name & Ready"
+Expected: Both windows show the same starting board, Black's turn, running clocks, and the name form disappears
+Actual:
+Result:
+
+Test 6
+Feature: Valid player action
+Action: Black moves a piece one square diagonally forward
+Expected: Both windows show the moved piece; turn switches to Red; Black's clock stops and Red's starts
+Actual:
+Result:
+
+Test 7
+Feature: Out-of-turn action
+Action: Black tries to move again during Red's turn
+Expected: Server rejects it ("Not your turn."), board and turn do not change
+Actual:
+Result:
+
+Test 8
+Feature: Invalid player action
+Action: In the console run: socket.emit("checkersMove", {fromRow:5,fromCol:0,toRow:2,toCol:3})
+Expected: Server replies "Illegal move."; board and turn do not change
+Actual:
+Result:
+
+Test 9
+Feature: Mandatory capture
+Action: Create a position where a jump is available and click a piece that cannot jump
+Expected: Pieces that can jump are outlined in red; the clicked piece does not select; pop-up explains you must capture
+Actual:
+Result:
+
+Test 10
+Feature: Client synchronization
+Action: Play several moves, comparing both windows after each
+Expected: Board, turn, clocks and status are the same in both windows every time
+Actual:
+Result:
+
+Test 11
+Feature: Win / game-over condition
+Action: Play until a player has no legal move (or use Resign)
+Expected: Both windows show the same winner; Resign/Draw buttons disappear; clocks stop
+Actual:
+Result:
+
+Test 12
+Feature: Actions after game over
+Action: After game over, try to move a piece (click, then use console: socket.emit("checkersMove", {...}))
+Expected: Server rejects with "The game is over."; board unchanged
+Actual:
+Result:
+
+Test 13
+Feature: Game reset
+Action: Press "Rematch"; the opponent presses Accept
+Expected: Fresh board, Black's turn, new clocks, no winner; a "game has been reset" notice appears in both windows
+Actual:
+Result:
+
+Test 14
+Feature: Reset declined
+Action: Press "Propose Reset" mid-game; opponent presses Decline
+Expected: Game continues unchanged; proposer sees a "declined" notice
+Actual:
+Result:
+
+Test 15
+Feature: Second match
+Action: After the reset, play a few moves of a new game
+Expected: Moves work normally; nothing from the previous match remains (old winner, old clocks, old board)
+Actual:
+Result:
+
+Test 16
+Feature: Resign
+Action: One player presses Resign and confirms
+Expected: Opponent wins on both windows ("wins by resignation")
+Actual:
+Result:
+
+Test 17
+Feature: Draw offer
+Action: One player presses "Offer Draw"; the other accepts (repeat once and decline)
+Expected: Accept ends the game as a draw in both windows; Decline continues the game with a notice
+Actual:
+Result:
+
+Test 18
+Feature: Player disconnect while waiting
+Action: With only one player seated, close that tab, then open the game again
+Expected: Seat is freed; a new player can join and a normal match can still start
+Actual:
+Result:
+
+Test 19
+Feature: Player disconnect during game
+Action: During a match, close one player's tab and watch the other window
+Expected: Banner shows a 60-second forfeit countdown; clocks pause; after the countdown the remaining player wins ("opponent left")
+Actual:
+Result:
+
+Test 20
+Feature: Player refresh
+Action: During a match, refresh one player's page (same name was already submitted)
+Expected: Player returns to their seat before the countdown ends; match resumes where it was
+Actual:
+Result:
+
+Test 21
+Feature: Replacement or reconnection behavior
+Action: While a seat is held after a disconnect, a third window with a different name joins
+Expected: The third window becomes a spectator and cannot take the held seat
+Actual:
+Result:
+
+Test 22
+Feature: Player disconnect after game over
+Action: After game over, one player closes their tab
+Expected: No forfeit happens; the result stays; a new player can later join the open seat
+Actual:
+Result:
+
+Test 23
+Feature: New player after a disconnect
+Action: After a forfeit ends a match, open a new window and join the same match
+Expected: New player gets the open seat and a rematch can be started by agreement
+Actual:
+Result:
+
+Test 24
+Feature: Malformed socket event
+Action: In the console run: socket.emit("checkersMove", null)  and  socket.emit("joinRoom", null)  and  socket.emit("setPlayerName", 123)
+Expected: No crash; server keeps running; game state unchanged
+Actual:
+Result:
+
+Test 25
+Feature: Repeated event
+Action: In the console, send the same valid move several times quickly
+Expected: Only the first is applied; the rest are rejected as "Not your turn."
+Actual:
+Result:
+
+Test 26
+Feature: Nonplayer action
+Action: From the spectator window run: socket.emit("checkersMove", {fromRow:2,fromCol:1,toRow:3,toCol:2})
+Expected: Server replies "Only seated players can move."; board unchanged
+Actual:
+Result:
+
+Test 27
+Feature: Unknown event / wrong type
+Action: In the console run: socket.emit("proposeAction","bogus")  and  socket.emit("chatMessage",{})
+Expected: Ignored safely; server keeps running
+Actual:
+Result:
+
+Test 28
+Feature: Chess clock
+Action: Let one player's clock run to zero (start the server with TIME_PER_PLAYER_MS=15000 to shorten it)
+Expected: That player loses on time in both windows; no further moves accepted
+Actual:
+Result:
+
+Test 29
+Feature: Names are displayed safely
+Action: Use the name <b>Hi</b> (or <img src=x>) when you join
+Expected: The name appears as plain text everywhere; no formatting or images appear
+Actual:
+Result:
+
+Test 30
+Feature: Server remains running after invalid input
+Action: After tests 7, 8, 12, 24, 25, 26 and 27, make a normal valid move
+Expected: The server is still running and accepts the move
+Actual:
+Result:
