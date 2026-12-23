@@ -524,3 +524,9 @@ li {
 .chat-head { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 8px; }
 .chat-head small { color: #999; font-size: 0.7rem; }
 .chat-msg { flex-shrink: 0; overflow-wrap: anywhere; }
+
+/* Chat: name on the left, small date on the right, message underneath. */
+.chat-msg { display: flex; flex-direction: column; gap: 2px; }
+.chat-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.chat-head small { font-size: 0.7rem; color: #999; white-space: nowrap; }
+.chat-msg > span { overflow-wrap: anywhere; }

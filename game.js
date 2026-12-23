@@ -724,7 +724,7 @@ socket.on("newChatMessage", ({ username, message, time }) => {
 
     // Small date and time on the right of the name.
     const stamp = document.createElement("small");
-    stamp.textContent = `${new Date(time).toLocaleString([], { dateStyle: "short", timeStyle: "short" })} :`;
+    stamp.textContent = `(${new Date(time).toLocaleString([], { dateStyle: "short", timeStyle: "short" })})`;
 
     const head = document.createElement("div");
     head.className = "chat-head";
