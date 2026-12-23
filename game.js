@@ -713,19 +713,27 @@ socket.on("gameState", (snapshot) => {
 });
 
 // Append a chat message to the right sidebar.
-socket.on("newChatMessage", ({ username, message }) => {
+socket.on("newChatMessage", ({ username, message, time }) => {
     if (!chatMessagesEl) return;
 
     const line = document.createElement("div");
     line.className = "chat-msg";
 
     const author = document.createElement("strong");
-    author.textContent = `${username}: `;
+    author.textContent = `${username}:`;
+
+    // Small date and time on the right of the name.
+    const stamp = document.createElement("small");
+    stamp.textContent = `${new Date(time).toLocaleString([], { dateStyle: "short", timeStyle: "short" })} :`;
+
+    const head = document.createElement("div");
+    head.className = "chat-head";
+    head.append(author, stamp);
 
     const body = document.createElement("span");
     body.textContent = message;
 
-    line.appendChild(author);
+    line.appendChild(head);
     line.appendChild(body);
     chatMessagesEl.appendChild(line);
     chatMessagesEl.scrollTop = chatMessagesEl.scrollHeight;

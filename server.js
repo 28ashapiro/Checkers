@@ -631,6 +631,7 @@ socketServer.on('connection', (socket) => {
         socketServer.to(roomName).emit('newChatMessage', {
             username: socket.username,
             message: cleanMessage,
+            time: Date.now(),
             roomName
         });
     });

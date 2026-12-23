@@ -455,3 +455,72 @@ li {
     color: var(--gold);
     font-weight: bold;
 }
+
+/* ---------- Phones ---------- */
+@media (max-width: 600px) {
+    body { padding: 8px 8px 24px; }
+    #title { font-size: 2.2rem; margin-bottom: 8px; }
+    nav { width: 100%; padding: 12px; word-spacing: normal; }
+    #status h2 { font-size: 1.1rem; }
+
+    /* Forms: label on its own line, then a full-width box and button. */
+    nav form { display: flex; flex-direction: column; gap: 6px; }
+    nav input[type="text"], nav button { width: 100%; }
+
+    /* One column that can't be wider than the screen, with the board first. */
+    .game-layout { grid-template-columns: minmax(0, 1fr); gap: 12px; margin: 10px 0; padding: 0; }
+    .board-area { order: -1; min-width: 0; }
+    #board { width: 100%; }
+    .clock { font-size: 1rem; padding: 6px; }
+
+    /* 16px text stops iPhones from zooming in when a box is tapped. */
+    input[type="text"] { font-size: 16px; }
+    button { min-height: 40px; }
+}
+
+#history-list { flex: 1; min-height: 0; }
+#record { text-align: center; }
+
+/* ---------- Computer screens ---------- */
+@media (min-width: 1051px) {
+    body { background: radial-gradient(circle at top, #262633, var(--bg) 70%) fixed; }
+    #title { margin-bottom: 8px; }
+
+    /* Header lines up with the three columns below it. */
+    nav { width: 100%; max-width: 1140px; padding: 14px 24px; box-shadow: 0 8px 24px #0008; }
+
+    /* Shrink the middle column on short screens so more of the board fits. */
+    .game-layout { grid-template-columns: 260px minmax(380px, min(585px, calc(100vh - 300px))) 280px; }
+    .side-panel, .clock, #board { box-shadow: 0 8px 24px #0008; }
+    .clock.active { background: #3a3200; box-shadow: 0 0 14px #ffd50066; }
+}
+
+/* Game code, record, and history results. */
+#net-notice:not(:empty) {
+    display: inline-block;
+    margin: 0 0 12px;
+    padding: 6px 14px;
+    border: var(--border-width) dashed var(--gold);
+    border-radius: var(--radius-sm);
+    color: var(--gold);
+    font-weight: bold;
+    user-select: text;
+}
+
+#record {
+    padding: 8px;
+    border-radius: var(--radius-sm);
+    background: var(--panel-dark);
+    color: var(--gold);
+    font-weight: bold;
+}
+
+#history-list .match-card { border-left-width: 6px; }
+#history-list .win { border-left-color: #3ecf6b; }
+#history-list .loss { border-left-color: var(--red); }
+#history-list .draw { border-left-color: var(--gold); }
+
+/* Chat: name and time on top, message underneath. */
+.chat-head { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 8px; }
+.chat-head small { color: #999; font-size: 0.7rem; }
+.chat-msg { flex-shrink: 0; overflow-wrap: anywhere; }
